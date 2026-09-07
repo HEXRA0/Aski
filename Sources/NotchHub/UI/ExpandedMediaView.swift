@@ -4,15 +4,21 @@ public struct ExpandedMediaView: View {
     @ObservedObject var detector = NotchDetector.shared
     @ObservedObject var media = MediaManager.shared
 
+    @State private var isDragging: Bool = false
+    @State private var dragFraction: Double = 0.0
+
     public var body: some View {
         if let track = media.currentTrack {
             VStack(spacing: 12) {
-                // Top Row: Artwork + Track Details + App Badge
-                // Generous top padding ensures content is completely below the physical notch
+                // Top Row: Clickable Card to Open Playing App (Spotify / Apple Music / YouTube)
                 HStack(spacing: 12) {
                     // Album Artwork
                     Group {
-                        if let artUrl = track.artworkURL, let url = URL(string: artUrl) {
+                        if let artData = track.artworkData, let nsImg = NSImage(data: artData) {
+                            Image(nsImage: nsImg)
+                                .resizable()
+                                .scaledToFill()
+                        } else if let artUrl = track.artworkURL, let url = URL(string: artUrl) {
                             AsyncImage(url: url) { phase in
                                 switch phase {
                                 case .success(let image):
@@ -33,19 +39,25 @@ public struct ExpandedMediaView: View {
                     )
                     .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
 
-                    // Track Info
+                    // Track Info with external link indicator
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(track.title)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(track.title)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundColor(.gray.opacity(0.8))
+                        }
 
                         Text(track.artist)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(.gray)
                             .lineLimit(1)
 
-                        Text(track.album)
+                        Text(track.album.isEmpty ? track.appName : track.album)
                             .font(.system(size: 10))
                             .foregroundColor(.gray.opacity(0.7))
                             .lineLimit(1)
@@ -56,17 +68,22 @@ public struct ExpandedMediaView: View {
                     // Mini Live Waveform
                     MiniWaveformView(
                         isPlaying: track.isPlaying,
-                        color: track.appName == "Spotify" ? .green : .pink
+                        color: themeColor(for: track.appName)
                     )
                     .padding(.trailing, 4)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    media.openPlayingApp()
+                }
+                .help("Open \(track.appName)")
 
                 // Middle Row: Interactive Progress Slider with Seeking
                 VStack(spacing: 4) {
                     GeometryReader { geo in
-                        let progress = track.trackDuration > 0
-                            ? min(1.0, max(0.0, track.playerPosition / track.trackDuration))
-                            : 0.0
+                        let activeFraction: Double = isDragging
+                            ? dragFraction
+                            : (track.trackDuration > 0 ? min(1.0, max(0.0, track.playerPosition / track.trackDuration)) : 0.0)
 
                         ZStack(alignment: .leading) {
                             Capsule()
@@ -74,23 +91,41 @@ public struct ExpandedMediaView: View {
                                 .frame(height: 5)
 
                             Capsule()
+                                .fill(themeColor(for: track.appName))
+                                .frame(width: max(5, geo.size.width * CGFloat(activeFraction)), height: 5)
+
+                            // Thumb knob
+                            Circle()
                                 .fill(Color.white)
-                                .frame(width: max(5, geo.size.width * CGFloat(progress)), height: 5)
+                                .frame(width: 10, height: 10)
+                                .offset(x: max(0, min(geo.size.width - 10, (geo.size.width * CGFloat(activeFraction)) - 5)))
+                                .shadow(color: .black.opacity(0.5), radius: 2)
                         }
+                        .frame(height: 12)
                         .contentShape(Rectangle())
                         // Interactive tap & drag to seek
                         .gesture(
                             DragGesture(minimumDistance: 0)
                                 .onChanged { gesture in
-                                    let frac = min(1.0, max(0.0, gesture.location.x / geo.size.width))
+                                    isDragging = true
+                                    let frac = min(1.0, max(0.0, Double(gesture.location.x / geo.size.width)))
+                                    dragFraction = frac
+                                }
+                                .onEnded { gesture in
+                                    let frac = min(1.0, max(0.0, Double(gesture.location.x / geo.size.width)))
+                                    dragFraction = frac
                                     media.seek(to: frac * track.trackDuration)
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                        isDragging = false
+                                    }
                                 }
                         )
                     }
-                    .frame(height: 8)
+                    .frame(height: 12)
 
                     HStack {
-                        Text(formatTime(track.playerPosition))
+                        let currentSec = isDragging ? dragFraction * track.trackDuration : track.playerPosition
+                        Text(formatTime(currentSec))
                             .font(.system(size: 9, weight: .medium, design: .monospaced))
                             .foregroundColor(.gray)
 
@@ -103,33 +138,32 @@ public struct ExpandedMediaView: View {
                 }
 
                 // Bottom Row: Playback Controls
-                HStack(spacing: 28) {
-                    Button(action: {
-                        media.previousTrack()
-                    }) {
-                        Image(systemName: "backward.fill")
-                            .font(.system(size: 15))
-                            .foregroundColor(.white)
-                    }
-                    .buttonStyle(.plain)
+                HStack(spacing: 32) {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 16))
+                        .foregroundColor(.white)
+                        .padding(10)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            media.previousTrack()
+                        }
 
-                    Button(action: {
-                        media.togglePlayPause()
-                    }) {
-                        Image(systemName: track.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 30))
-                            .foregroundColor(.white)
-                    }
-                    .buttonStyle(.plain)
+                    Image(systemName: track.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 34))
+                        .foregroundColor(.white)
+                        .contentShape(Circle())
+                        .onTapGesture {
+                            media.togglePlayPause()
+                        }
 
-                    Button(action: {
-                        media.nextTrack()
-                    }) {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 15))
-                            .foregroundColor(.white)
-                    }
-                    .buttonStyle(.plain)
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 16))
+                        .foregroundColor(.white)
+                        .padding(10)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            media.nextTrack()
+                        }
                 }
             }
             .padding(.horizontal, 16)
@@ -153,9 +187,29 @@ public struct ExpandedMediaView: View {
     private func artworkPlaceholder(appName: String) -> some View {
         ZStack {
             Color.white.opacity(0.1)
-            Image(systemName: appName == "Spotify" ? "waveform.circle.fill" : "music.note")
-                .font(.system(size: 24))
-                .foregroundColor(appName == "Spotify" ? .green : .pink)
+            if appName == "YouTube" {
+                Image(systemName: "play.rectangle.fill")
+                    .font(.system(size: 24))
+                    .foregroundColor(.red)
+            } else if appName == "Spotify" {
+                Image(systemName: "waveform.circle.fill")
+                    .font(.system(size: 24))
+                    .foregroundColor(.green)
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: 24))
+                    .foregroundColor(.pink)
+            }
+        }
+    }
+
+    private func themeColor(for appName: String) -> Color {
+        if appName == "YouTube" {
+            return .red
+        } else if appName == "Spotify" {
+            return .green
+        } else {
+            return .pink
         }
     }
 

@@ -16,67 +16,144 @@ public final class MediaManager: ObservableObject {
     }
 
     public func startPolling() {
-        self.pollNowPlaying()
-        self.timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.pollNowPlaying()
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.pollNowPlaying()
+            let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+                self?.pollNowPlaying()
+            }
+            RunLoop.main.add(t, forMode: .common)
+            self.timer = t
         }
     }
 
     private func startSmoothProgressTimer() {
-        self.progressTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            guard let self = self, let track = self.currentTrack, track.isPlaying else { return }
-            if track.playerPosition < track.trackDuration {
-                var updated = track
-                updated.playerPosition += 0.5
-                DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+                guard let self = self, let track = self.currentTrack, track.isPlaying else { return }
+                if track.playerPosition < track.trackDuration {
+                    var updated = track
+                    updated.playerPosition += 0.5
                     self.currentTrack = updated
                 }
             }
+            RunLoop.main.add(t, forMode: .common)
+            self.progressTimer = t
         }
     }
 
     public func pollNowPlaying() {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            // 1. Try Spotify first
-            if let spotifyTrack = self?.fetchSpotifyTrack(), spotifyTrack.isPlaying {
-                DispatchQueue.main.async {
-                    self?.currentTrack = spotifyTrack
-                    self?.isAnyMediaPlaying = true
-                }
+            guard let self = self else { return }
+
+            let remoteTrack = MediaRemoteBridge.shared.fetchNowPlayingSync()
+            let spotifyTrack = self.fetchSpotifyTrack()
+            let musicTrack = self.fetchAppleMusicTrack()
+
+            // 1. Priority: ANY actively playing track (isPlaying == true)
+            if let s = spotifyTrack, s.isPlaying {
+                self.updateTrack(s, isPlaying: true)
+                return
+            }
+            if let m = musicTrack, m.isPlaying {
+                self.updateTrack(m, isPlaying: true)
+                return
+            }
+            if let r = remoteTrack, r.isPlaying {
+                self.updateTrack(r, isPlaying: true)
                 return
             }
 
-            // 2. Try Apple Music
-            if let musicTrack = self?.fetchAppleMusicTrack(), musicTrack.isPlaying {
-                DispatchQueue.main.async {
-                    self?.currentTrack = musicTrack
-                    self?.isAnyMediaPlaying = true
-                }
+            // 2. If nothing is actively playing:
+            // Prefer Spotify or Apple Music (the user's music library)
+            if let s = spotifyTrack, !s.title.isEmpty {
+                self.updateTrack(s, isPlaying: false)
+                return
+            }
+            if let m = musicTrack, !m.title.isEmpty {
+                self.updateTrack(m, isPlaying: false)
+                return
+            }
+            if let r = remoteTrack, !r.title.isEmpty {
+                self.updateTrack(r, isPlaying: false)
                 return
             }
 
-            // 3. Fallback: check if either is paused but has track info
-            if let spotifyTrack = self?.fetchSpotifyTrack(), !spotifyTrack.title.isEmpty {
-                DispatchQueue.main.async {
-                    self?.currentTrack = spotifyTrack
-                    self?.isAnyMediaPlaying = false
-                }
+            // 3. Fallback to Chrome YouTube tab check if available
+            let chromeTrack = self.fetchChromeYouTubeTrack()
+            if let c = chromeTrack, !c.title.isEmpty {
+                self.updateTrack(c, isPlaying: false)
                 return
             }
 
-            if let musicTrack = self?.fetchAppleMusicTrack(), !musicTrack.title.isEmpty {
-                DispatchQueue.main.async {
-                    self?.currentTrack = musicTrack
-                    self?.isAnyMediaPlaying = false
-                }
-                return
-            }
-
-            DispatchQueue.main.async {
-                self?.currentTrack = nil
-                self?.isAnyMediaPlaying = false
-            }
+            self.updateTrack(nil, isPlaying: false)
         }
+    }
+
+    private func updateTrack(_ track: MediaTrack?, isPlaying: Bool) {
+        DispatchQueue.main.async {
+            NSLog("[NotchHub] updateTrack: title=\(track?.title ?? "nil"), isPlaying=\(isPlaying), app=\(track?.appName ?? "nil")")
+            self.currentTrack = track
+            self.isAnyMediaPlaying = isPlaying
+        }
+    }
+
+    // MARK: - Chrome YouTube Detection
+    private func fetchChromeYouTubeTrack() -> MediaTrack? {
+        // 1. If MediaRemote already detected Chrome / YouTube, use it directly (0.2ms, native framework!)
+        if let remote = MediaRemoteBridge.shared.fetchNowPlayingSync(),
+           remote.bundleIdentifier == "com.google.Chrome" || remote.appName == "YouTube" {
+            return remote
+        }
+
+        // 2. If Chrome is running, check its active tab
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first != nil else {
+            return nil
+        }
+
+        let script = """
+        tell application "Google Chrome"
+            if (count of windows) > 0 then
+                set t to active tab of front window
+                set tabUrl to URL of t
+                if tabUrl contains "youtube.com/watch" or tabUrl contains "music.youtube.com" then
+                    return (title of t) & ":::" & tabUrl
+                end if
+            end if
+            return ""
+        end tell
+        """
+        guard let output = runAppleScript(script), !output.isEmpty else { return nil }
+        let parts = output.components(separatedBy: ":::")
+        guard parts.count >= 2 else { return nil }
+
+        var rawTitle = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawUrl = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if rawTitle.hasSuffix(" - YouTube") {
+            rawTitle = String(rawTitle.dropLast(10))
+        }
+
+        var thumbnailURL: String? = nil
+        if let queryItems = URLComponents(string: rawUrl)?.queryItems,
+           let v = queryItems.first(where: { $0.name == "v" })?.value {
+            thumbnailURL = "https://img.youtube.com/vi/\(v)/hqdefault.jpg"
+        }
+
+        return MediaTrack(
+            title: rawTitle,
+            artist: "YouTube",
+            album: "YouTube",
+            isPlaying: false,
+            playerPosition: 0,
+            trackDuration: 0,
+            appName: "YouTube",
+            artworkURL: thumbnailURL,
+            artworkData: nil,
+            bundleIdentifier: "com.google.Chrome",
+            isMediaRemoteSource: true
+        )
     }
 
     // MARK: - Spotify AppleScript
@@ -167,42 +244,151 @@ public final class MediaManager: ObservableObject {
         )
     }
 
-    // MARK: - Playback Controls
-    public func togglePlayPause() {
-        guard let app = currentTrack?.appName else { return }
-        runAppleScriptAsync("tell application \"\(app)\" to playpause")
-        // Immediate local toggle for responsive UI
-        if var track = currentTrack {
-            track.isPlaying.toggle()
-            self.currentTrack = track
-            self.isAnyMediaPlaying = track.isPlaying
+    // MARK: - Open Playing Application
+    public func openPlayingApp() {
+        guard let track = currentTrack else { return }
+
+        DispatchQueue.main.async {
+            // Check if playing from YouTube or Chrome
+            if track.appName == "YouTube" || track.bundleIdentifier == "com.google.Chrome" || track.appName.lowercased().contains("chrome") {
+                let script = """
+                tell application "Google Chrome"
+                    activate
+                    repeat with w in windows
+                        set tabIndex to 0
+                        repeat with t in tabs of w
+                            set tabIndex to tabIndex + 1
+                            if URL of t contains "youtube.com" then
+                                set active tab index of w to tabIndex
+                                set index of w to 1
+                                return
+                            end if
+                        end repeat
+                    end repeat
+                end tell
+                """
+                self.runAppleScriptAsync(script)
+                return
+            }
+
+            // Spotify
+            if track.appName.lowercased() == "spotify" || track.bundleIdentifier == "com.spotify.client" {
+                self.runAppleScriptAsync("tell application \"Spotify\" to activate")
+                return
+            }
+
+            // Apple Music
+            if track.appName.lowercased() == "music" || track.bundleIdentifier == "com.apple.Music" {
+                self.runAppleScriptAsync("tell application \"Music\" to activate")
+                return
+            }
+
+            // Fallback by bundle identifier
+            if let bundleId = track.bundleIdentifier, !bundleId.isEmpty,
+               let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                NSWorkspace.shared.openApplication(at: url, configuration: config)
+            }
         }
     }
 
+    // MARK: - Native macOS Media Keys (HID Event Tap)
+    public static func postMediaKey(_ key: Int32) {
+        func doKey(_ down: Bool) {
+            let flags = NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00)
+            let data1 = Int((key << 16) | (down ? 0xa00 : 0xb00))
+            let ev = NSEvent.otherEvent(
+                with: .systemDefined,
+                location: .zero,
+                modifierFlags: flags,
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                subtype: 8, // NX_SUBTYPE_AUX_CONTROL_BUTTONS
+                data1: data1,
+                data2: -1
+            )
+            let cgEv = ev?.cgEvent
+            cgEv?.post(tap: .cghidEventTap)
+        }
+        doKey(true)
+        doKey(false)
+    }
+
+    // MARK: - Playback Controls
+    public func togglePlayPause() {
+        guard let track = currentTrack else { return }
+
+        NSLog("[NotchHub] togglePlayPause for: \(track.appName), isPlaying before: \(track.isPlaying)")
+
+        if track.isMediaRemoteSource || track.appName == "YouTube" || track.bundleIdentifier == "com.google.Chrome" {
+            let ok = MediaRemoteBridge.shared.sendCommand(.togglePlayPause)
+            if !ok {
+                Self.postMediaKey(16) // NX_KEYTYPE_PLAY
+            }
+        } else {
+            runAppleScriptAsync("tell application \"\(track.appName)\" to playpause")
+        }
+
+        // Immediate local toggle for responsive UI
+        var updated = track
+        updated.isPlaying.toggle()
+        self.currentTrack = updated
+        self.isAnyMediaPlaying = updated.isPlaying
+    }
+
     public func nextTrack() {
-        guard let app = currentTrack?.appName else { return }
-        runAppleScriptAsync("tell application \"\(app)\" to next track")
+        guard let track = currentTrack else { return }
+
+        NSLog("[NotchHub] nextTrack for: \(track.appName)")
+
+        if track.isMediaRemoteSource || track.appName == "YouTube" || track.bundleIdentifier == "com.google.Chrome" {
+            let ok = MediaRemoteBridge.shared.sendCommand(.nextTrack)
+            if !ok {
+                Self.postMediaKey(17) // NX_KEYTYPE_NEXT
+            }
+        } else {
+            runAppleScriptAsync("tell application \"\(track.appName)\" to next track")
+        }
+
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             self?.pollNowPlaying()
         }
     }
 
     public func previousTrack() {
-        guard let app = currentTrack?.appName else { return }
-        runAppleScriptAsync("tell application \"\(app)\" to previous track")
+        guard let track = currentTrack else { return }
+
+        NSLog("[NotchHub] previousTrack for: \(track.appName)")
+
+        if track.isMediaRemoteSource || track.appName == "YouTube" || track.bundleIdentifier == "com.google.Chrome" {
+            let ok = MediaRemoteBridge.shared.sendCommand(.previousTrack)
+            if !ok {
+                Self.postMediaKey(18) // NX_KEYTYPE_PREVIOUS
+            }
+        } else {
+            runAppleScriptAsync("tell application \"\(track.appName)\" to previous track")
+        }
+
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             self?.pollNowPlaying()
         }
     }
 
     public func seek(to seconds: Double) {
-        guard let app = currentTrack?.appName else { return }
-        if var track = currentTrack {
-            track.playerPosition = seconds
-            self.currentTrack = track
+        guard let track = currentTrack else { return }
+
+        var updated = track
+        updated.playerPosition = seconds
+        self.currentTrack = updated
+
+        if track.isMediaRemoteSource || track.appName == "YouTube" || track.bundleIdentifier == "com.google.Chrome" {
+            MediaRemoteBridge.shared.seek(to: seconds)
+        } else {
+            let secInt = Int(seconds)
+            runAppleScriptAsync("tell application \"\(track.appName)\" to set player position to \(secInt)")
         }
-        let secInt = Int(seconds)
-        runAppleScriptAsync("tell application \"\(app)\" to set player position to \(secInt)")
     }
 
     private func runAppleScript(_ source: String) -> String? {

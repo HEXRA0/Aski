@@ -63,19 +63,38 @@ public final class IslandWindowController: NSObject {
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil
         )
+
+        // Ensure window stays visible above all apps when user switches focus or spaces
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleWorkspaceActivity),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleWorkspaceActivity),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil
+        )
     }
 
     public func updateWindowSize(newSize: CGSize) {
-        guard let panel = self.panel else { return }
-        self.currentSize = newSize
-        let detector = NotchDetector.shared
-        let targetFrame = detector.islandWindowFrame(width: newSize.width, height: newSize.height)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let panel = self.panel else { return }
+            self.currentSize = newSize
+            let detector = NotchDetector.shared
+            let targetFrame = detector.islandWindowFrame(width: newSize.width, height: newSize.height)
 
-        // Animate panel frame smoothly
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.28
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrame(targetFrame, display: true)
+            NSLog("[NotchHub] updateWindowSize to: \(newSize.width)x\(newSize.height), frame: \(targetFrame)")
+
+            // Animate panel frame smoothly
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.28
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().setFrame(targetFrame, display: true)
+            }
+            panel.orderFrontRegardless()
         }
     }
 
@@ -83,6 +102,12 @@ public final class IslandWindowController: NSObject {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             self.updateWindowSize(newSize: self.currentSize)
+        }
+    }
+
+    @objc private func handleWorkspaceActivity() {
+        DispatchQueue.main.async { [weak self] in
+            self?.panel?.orderFrontRegardless()
         }
     }
 }

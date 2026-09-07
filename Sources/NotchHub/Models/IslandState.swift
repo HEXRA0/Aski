@@ -14,8 +14,11 @@ public struct MediaTrack: Equatable {
     public var isPlaying: Bool
     public var playerPosition: Double
     public var trackDuration: Double
-    public var appName: String // "Spotify" or "Music"
+    public var appName: String // "Spotify", "Music", "YouTube", etc.
     public var artworkURL: String?
+    public var artworkData: Data?
+    public var bundleIdentifier: String?
+    public var isMediaRemoteSource: Bool
 
     public init(
         title: String = "",
@@ -25,7 +28,10 @@ public struct MediaTrack: Equatable {
         playerPosition: Double = 0,
         trackDuration: Double = 0,
         appName: String = "Music",
-        artworkURL: String? = nil
+        artworkURL: String? = nil,
+        artworkData: Data? = nil,
+        bundleIdentifier: String? = nil,
+        isMediaRemoteSource: Bool = false
     ) {
         self.title = title
         self.artist = artist
@@ -35,5 +41,8 @@ public struct MediaTrack: Equatable {
         self.trackDuration = trackDuration
         self.appName = appName
         self.artworkURL = artworkURL
+        self.artworkData = artworkData
+        self.bundleIdentifier = bundleIdentifier
+        self.isMediaRemoteSource = isMediaRemoteSource
     }
 }

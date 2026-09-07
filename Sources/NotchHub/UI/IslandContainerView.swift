@@ -5,6 +5,7 @@ public struct IslandContainerView: View {
     @ObservedObject var detector = NotchDetector.shared
     @ObservedObject var media = MediaManager.shared
     @ObservedObject var shelf = ShelfManager.shared
+    @ObservedObject var settings = AppSettings.shared
 
     @State private var mode: IslandMode = .compact
     @State private var isHovered: Bool = false
@@ -20,15 +21,27 @@ public struct IslandContainerView: View {
 
     // Dynamic Island Dimensions
     private var targetWidth: CGFloat {
-        let notchGap = detector.hasPhysicalNotch ? detector.notchWidth + 12 : 20
         switch mode {
         case .compact:
-            if media.currentTrack != nil || !shelf.items.isEmpty {
-                // Sleek, minimal compact pill (only 32 pt peeking on each side of the notch)
-                return 32 + notchGap + 32 + 12
-            } else {
+            switch settings.notchStyle {
+            case .hiddenInNotch:
+                // Tamamen çentik arkasına gizlenir
                 return detector.notchWidth
+
+            case .underNotch:
+                // Çentik genişliğinde kalır, aşağı sarkar
+                return detector.notchWidth
+
+            case .wings:
+                // İki yana minik kulaklar açar
+                let notchGap = detector.hasPhysicalNotch ? detector.notchWidth + 12 : 20
+                if media.currentTrack != nil || !shelf.items.isEmpty {
+                    return 32 + notchGap + 32 + 12
+                } else {
+                    return detector.notchWidth
+                }
             }
+
         case .expandedMedia:
             return 350
         case .volumeHUD:
@@ -42,7 +55,22 @@ public struct IslandContainerView: View {
         let notchPad = detector.hasPhysicalNotch ? detector.notchHeight : 0
         switch mode {
         case .compact:
-            return detector.notchHeight + 2
+            switch settings.notchStyle {
+            case .hiddenInNotch:
+                // Asla çentikten aşağı taşmaz, tamamen çentik arkasında gizlenir
+                return detector.notchHeight
+
+            case .underNotch:
+                if media.currentTrack != nil || !shelf.items.isEmpty {
+                    return notchPad + 28
+                } else {
+                    return detector.notchHeight
+                }
+
+            case .wings:
+                return detector.notchHeight + 2
+            }
+
         case .expandedMedia:
             return notchPad + 180
         case .volumeHUD:
@@ -55,7 +83,7 @@ public struct IslandContainerView: View {
     private var targetCornerRadius: CGFloat {
         switch mode {
         case .compact:
-            return detector.hasPhysicalNotch ? 12 : 16
+            return 14
         default:
             return 24
         }
@@ -71,9 +99,9 @@ public struct IslandContainerView: View {
                         .stroke(Color.white.opacity(0.12), lineWidth: 0.8)
                 )
                 .shadow(
-                    color: Color.black.opacity(mode == .compact ? 0.25 : 0.6),
-                    radius: mode == .compact ? 5 : 16,
-                    y: mode == .compact ? 1 : 8
+                    color: Color.black.opacity(mode == .compact ? (settings.notchStyle == .hiddenInNotch ? 0 : 0.25) : 0.6),
+                    radius: mode == .compact ? 4 : 16,
+                    y: mode == .compact ? 2 : 8
                 )
 
             // Content inside the Dynamic Island
@@ -100,21 +128,6 @@ public struct IslandContainerView: View {
         }
         .frame(width: targetWidth, height: targetHeight)
         .contentShape(Rectangle())
-
-        // MARK: - Click to Expand / Collapse
-        .onTapGesture {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
-                if mode == .compact {
-                    if !shelf.items.isEmpty {
-                        mode = .fileShelf
-                    } else if media.currentTrack != nil {
-                        mode = .expandedMedia
-                    }
-                } else {
-                    mode = .compact
-                }
-            }
-        }
 
         // MARK: - Cursor Hover & Auto-Retract
         .onHover { hovering in
@@ -179,6 +192,14 @@ public struct IslandContainerView: View {
         }
         .onChange(of: targetHeight) { _, _ in
             onSizeChanged(CGSize(width: targetWidth, height: targetHeight))
+        }
+        .onChange(of: media.currentTrack) { _, _ in
+            onSizeChanged(CGSize(width: targetWidth, height: targetHeight))
+        }
+        .onChange(of: settings.notchStyle) { _, _ in
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                onSizeChanged(CGSize(width: targetWidth, height: targetHeight))
+            }
         }
     }
 
