@@ -2,13 +2,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "NotchHub",
+    name: "Aski",
     platforms: [
         .macOS("14.2")
     ],
     products: [
         .executable(
-            name: "NotchHub",
+            name: "Aski",
             targets: ["NotchHub"]
         )
     ],
@@ -23,8 +23,14 @@ let package = Package(
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AudioToolbox"),
-                .linkedFramework("QuickLookThumbnailing")
+                .linkedFramework("QuickLookThumbnailing"),
+                .linkedFramework("ServiceManagement")
             ]
+        ),
+        .testTarget(
+            name: "NotchHubTests",
+            dependencies: ["NotchHub"],
+            path: "Tests/NotchHubTests"
         )
     ]
 )

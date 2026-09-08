@@ -2,14 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 public struct IslandContainerView: View {
-    @ObservedObject var detector = NotchDetector.shared
-    @ObservedObject var media = MediaManager.shared
-    @ObservedObject var shelf = ShelfManager.shared
-    @ObservedObject var settings = AppSettings.shared
+    @ObservedObject private var detector = NotchDetector.shared
+    @ObservedObject private var media = MediaManager.shared
+    @ObservedObject private var shelf = ShelfManager.shared
+    @ObservedObject private var settings = AppSettings.shared
 
     @State private var mode: IslandMode = .compact
-    @State private var isHovered: Bool = false
-    @State private var isDropTargeted: Bool = false
+    @State private var isHovered = false
+    @State private var isDropTargeted = false
     @State private var hudDismissWorkItem: DispatchWorkItem?
     @State private var hoverExitWorkItem: DispatchWorkItem?
 
@@ -19,92 +19,73 @@ public struct IslandContainerView: View {
         self.onSizeChanged = onSizeChanged
     }
 
-    // Dynamic Island Dimensions
+    private var targetSize: CGSize {
+        CGSize(width: targetWidth, height: targetHeight)
+    }
+
     private var targetWidth: CGFloat {
         switch mode {
         case .compact:
             switch settings.notchStyle {
-            case .hiddenInNotch:
-                // Tamamen çentik arkasına gizlenir
+            case .hiddenInNotch, .underNotch:
                 return detector.notchWidth
-
-            case .underNotch:
-                // Çentik genişliğinde kalır, aşağı sarkar
-                return detector.notchWidth
-
             case .wings:
-                // İki yana minik kulaklar açar
                 let notchGap = detector.hasPhysicalNotch ? detector.notchWidth + 12 : 20
-                if media.currentTrack != nil || !shelf.items.isEmpty {
-                    return 32 + notchGap + 32 + 12
-                } else {
-                    return detector.notchWidth
-                }
+                return hasCompactContent ? 32 + notchGap + 32 + 12 : detector.notchWidth
             }
-
         case .expandedMedia:
-            return 350
+            return 370
         case .volumeHUD:
-            return 210
+            return 270
         case .fileShelf:
-            return 340
+            return 380
         }
     }
 
     private var targetHeight: CGFloat {
-        let notchPad = detector.hasPhysicalNotch ? detector.notchHeight : 0
+        let notchPadding = detector.hasPhysicalNotch ? detector.notchHeight : 0
         switch mode {
         case .compact:
             switch settings.notchStyle {
             case .hiddenInNotch:
-                // Asla çentikten aşağı taşmaz, tamamen çentik arkasında gizlenir
                 return detector.notchHeight
-
             case .underNotch:
-                if media.currentTrack != nil || !shelf.items.isEmpty {
-                    return notchPad + 28
-                } else {
-                    return detector.notchHeight
-                }
-
+                return hasCompactContent ? notchPadding + 30 : detector.notchHeight
             case .wings:
                 return detector.notchHeight + 2
             }
-
         case .expandedMedia:
-            return notchPad + 180
+            return notchPadding + (media.controlNotice == nil ? 188 : 214)
         case .volumeHUD:
-            return notchPad + 44
+            return notchPadding + 50
         case .fileShelf:
-            return notchPad + 130
+            return notchPadding + 148
         }
     }
 
+    private var hasCompactContent: Bool {
+        (settings.mediaControlsEnabled && media.isAnyMediaPlaying)
+            || (settings.fileShelfEnabled && !shelf.items.isEmpty)
+    }
+
     private var targetCornerRadius: CGFloat {
-        switch mode {
-        case .compact:
-            return 14
-        default:
-            return 24
-        }
+        mode == .compact ? 14 : 24
     }
 
     public var body: some View {
         ZStack(alignment: .top) {
-            // OLED Deep Black Pill Container
             RoundedRectangle(cornerRadius: targetCornerRadius, style: .continuous)
                 .fill(Color.black)
                 .overlay(
                     RoundedRectangle(cornerRadius: targetCornerRadius, style: .continuous)
-                        .stroke(Color.white.opacity(0.12), lineWidth: 0.8)
+                        .stroke(isDropTargeted ? Color.blue.opacity(0.9) : Color.white.opacity(0.12), lineWidth: isDropTargeted ? 1.5 : 0.8)
                 )
                 .shadow(
-                    color: Color.black.opacity(mode == .compact ? (settings.notchStyle == .hiddenInNotch ? 0 : 0.25) : 0.6),
+                    color: Color.black.opacity(mode == .compact && settings.notchStyle == .hiddenInNotch ? 0 : (mode == .compact ? 0.25 : 0.6)),
                     radius: mode == .compact ? 4 : 16,
                     y: mode == .compact ? 2 : 8
                 )
 
-            // Content inside the Dynamic Island
             Group {
                 switch mode {
                 case .compact:
@@ -112,135 +93,168 @@ public struct IslandContainerView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .expandedMedia:
                     ExpandedMediaView()
-                case .volumeHUD(let level):
-                    VolumeHUDView(volume: level)
+                case .volumeHUD(let state):
+                    VolumeHUDView(state: state)
                         .padding(.top, detector.hasPhysicalNotch ? detector.notchHeight : 0)
                 case .fileShelf:
                     FileShelfView {
                         shelf.clearAll()
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                            mode = .compact
-                        }
+                        collapse()
                     }
                 }
             }
-            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
         }
         .frame(width: targetWidth, height: targetHeight)
         .contentShape(Rectangle())
-
-        // MARK: - Cursor Hover & Auto-Retract
-        .onHover { hovering in
-            isHovered = hovering
-            if hovering {
-                hoverExitWorkItem?.cancel()
-                if mode == .compact {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                        if !shelf.items.isEmpty {
-                            mode = .fileShelf
-                        } else if media.currentTrack != nil {
-                            mode = .expandedMedia
-                        }
-                    }
-                }
-            } else {
-                // When cursor leaves the island, shrink back to compact!
-                let work = DispatchWorkItem {
-                    if mode == .expandedMedia || mode == .fileShelf {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                            mode = .compact
-                        }
-                    }
-                }
-                hoverExitWorkItem = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
-            }
-        }
-
-        // MARK: - Drag & Drop Handling
-        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            handleDroppedFiles(providers: providers)
-            return true
-        }
+        .accessibilityElement(children: .contain)
+        .onHover(perform: handleHover)
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDroppedFiles)
         .onChange(of: isDropTargeted) { _, targeted in
-            if targeted {
+            if targeted, settings.fileShelfEnabled {
                 hoverExitWorkItem?.cancel()
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                    mode = .fileShelf
-                }
-            } else {
-                // Dragged away without dropping: shrink back if not hovering
-                let work = DispatchWorkItem {
-                    if mode == .fileShelf && !isHovered {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                            mode = .compact
-                        }
-                    }
-                }
-                hoverExitWorkItem = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+                setMode(.fileShelf)
+            } else if !targeted, mode == .fileShelf, !isHovered, shelf.items.isEmpty {
+                scheduleCollapse(after: 0.6)
             }
         }
-
-        // MARK: - System Volume Listener
         .onAppear {
             setupVolumeHUDListener()
-            onSizeChanged(CGSize(width: targetWidth, height: targetHeight))
+            onSizeChanged(targetSize)
         }
-        .onChange(of: targetWidth) { _, _ in
-            onSizeChanged(CGSize(width: targetWidth, height: targetHeight))
+        .onDisappear {
+            hudDismissWorkItem?.cancel()
+            hoverExitWorkItem?.cancel()
+            AudioHUDObserver.shared.onVolumeChanged = nil
         }
-        .onChange(of: targetHeight) { _, _ in
-            onSizeChanged(CGSize(width: targetWidth, height: targetHeight))
+        .onChange(of: targetSize) { _, size in
+            onSizeChanged(size)
         }
-        .onChange(of: media.currentTrack) { _, _ in
-            onSizeChanged(CGSize(width: targetWidth, height: targetHeight))
+        .onChange(of: settings.fileShelfEnabled) { _, enabled in
+            if !enabled, mode == .fileShelf { moveToAvailableContentOrCollapse() }
         }
-        .onChange(of: settings.notchStyle) { _, _ in
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                onSizeChanged(CGSize(width: targetWidth, height: targetHeight))
+        .onChange(of: settings.mediaControlsEnabled) { _, enabled in
+            if !enabled, mode == .expandedMedia { moveToAvailableContentOrCollapse() }
+        }
+        .onChange(of: media.isAnyMediaPlaying) { _, isPlaying in
+            if !isPlaying, mode == .expandedMedia {
+                moveToAvailableContentOrCollapse()
+            } else if isPlaying, isHovered, mode == .compact {
+                moveToAvailableContentOrCollapse()
+            }
+        }
+        .onChange(of: shelf.items.isEmpty) { _, isEmpty in
+            if isEmpty, mode == .fileShelf, !isDropTargeted {
+                moveToAvailableContentOrCollapse()
+            } else if !isEmpty, isHovered, mode == .compact {
+                moveToAvailableContentOrCollapse()
             }
         }
     }
 
+    private func handleHover(_ hovering: Bool) {
+        isHovered = hovering
+        if hovering {
+            hoverExitWorkItem?.cancel()
+            guard mode == .compact, let expandedMode = preferredExpandedMode() else { return }
+            setMode(expandedMode)
+        } else if mode != .compact && !isDropTargeted {
+            scheduleCollapse(after: 0.55)
+        }
+    }
+
+    private func preferredExpandedMode() -> IslandMode? {
+        IslandPresentationPolicy.preferredExpandedMode(
+            mediaControlsEnabled: settings.mediaControlsEnabled,
+            isMediaPlaying: media.isAnyMediaPlaying,
+            fileShelfEnabled: settings.fileShelfEnabled,
+            hasShelfItems: !shelf.items.isEmpty
+        )
+    }
+
+    private func moveToAvailableContentOrCollapse() {
+        if isHovered, let expandedMode = preferredExpandedMode() {
+            setMode(expandedMode)
+        } else {
+            collapse()
+        }
+    }
+
+    private func setMode(_ newMode: IslandMode) {
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+            mode = newMode
+        }
+    }
+
+    private func collapse() {
+        setMode(.compact)
+    }
+
+    private func scheduleCollapse(after delay: TimeInterval) {
+        hoverExitWorkItem?.cancel()
+        let work = DispatchWorkItem {
+            guard !isHovered, !isDropTargeted else { return }
+            collapse()
+        }
+        hoverExitWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     private func setupVolumeHUDListener() {
-        AudioHUDObserver.shared.onVolumeChanged = { newVolume in
+        AudioHUDObserver.shared.onVolumeChanged = { state in
+            guard settings.volumeHUDEnabled else { return }
             hudDismissWorkItem?.cancel()
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                mode = .volumeHUD(level: newVolume)
-            }
+            setMode(.volumeHUD(state: state))
 
             let work = DispatchWorkItem {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                    mode = .compact
-                }
+                setMode(isHovered ? (preferredExpandedMode() ?? .compact) : .compact)
             }
             hudDismissWorkItem = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
         }
     }
 
-    private func handleDroppedFiles(providers: [NSItemProvider]) {
-        var urls: [URL] = []
+    private func handleDroppedFiles(providers: [NSItemProvider]) -> Bool {
+        guard settings.fileShelfEnabled else { return false }
+
+        let collector = LockedURLCollector()
         let group = DispatchGroup()
 
-        for provider in providers {
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             group.enter()
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
                 defer { group.leave() }
                 if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
-                    urls.append(url)
+                    collector.append(url)
                 } else if let url = item as? URL {
-                    urls.append(url)
+                    collector.append(url)
+                } else if let url = item as? NSURL {
+                    collector.append(url as URL)
                 }
             }
         }
 
         group.notify(queue: .main) {
-            shelf.addFiles(urls: urls)
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                mode = .fileShelf
-            }
+            shelf.addFiles(urls: collector.values)
+            setMode(.fileShelf)
         }
+        return true
+    }
+}
+
+private final class LockedURLCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [URL] = []
+
+    func append(_ url: URL) {
+        lock.lock()
+        urls.append(url)
+        lock.unlock()
+    }
+
+    var values: [URL] {
+        lock.lock()
+        defer { lock.unlock() }
+        return urls
     }
 }

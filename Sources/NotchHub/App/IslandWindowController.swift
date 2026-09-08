@@ -34,6 +34,9 @@ public final class IslandWindowController: NSObject {
         newPanel.isOpaque = false
         newPanel.backgroundColor = .clear
         newPanel.hasShadow = false
+        newPanel.isReleasedWhenClosed = false
+        newPanel.becomesKeyOnlyIfNeeded = true
+        newPanel.acceptsMouseMovedEvents = true
         newPanel.level = .statusBar + 2
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         newPanel.isMovable = false
@@ -82,11 +85,14 @@ public final class IslandWindowController: NSObject {
     public func updateWindowSize(newSize: CGSize) {
         DispatchQueue.main.async { [weak self] in
             guard let self = self, let panel = self.panel else { return }
-            self.currentSize = newSize
             let detector = NotchDetector.shared
-            let targetFrame = detector.islandWindowFrame(width: newSize.width, height: newSize.height)
-
-            NSLog("[NotchHub] updateWindowSize to: \(newSize.width)x\(newSize.height), frame: \(targetFrame)")
+            let maximumWidth = max(160, detector.screenFrame.width - 24)
+            let safeSize = CGSize(
+                width: min(maximumWidth, max(1, newSize.width)),
+                height: max(1, newSize.height)
+            )
+            self.currentSize = safeSize
+            let targetFrame = detector.islandWindowFrame(width: safeSize.width, height: safeSize.height)
 
             // Animate panel frame smoothly
             NSAnimationContext.runAnimationGroup { context in
@@ -98,9 +104,14 @@ public final class IslandWindowController: NSObject {
         }
     }
 
+    public func reposition() {
+        updateWindowSize(newSize: currentSize)
+    }
+
     @objc private func handleScreenChanged() {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
+            NotchDetector.shared.updateNotchGeometry()
             self.updateWindowSize(newSize: self.currentSize)
         }
     }

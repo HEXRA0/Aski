@@ -38,25 +38,44 @@ public final class ShelfManager: ObservableObject {
     public static let shared = ShelfManager()
 
     @Published public private(set) var items: [ShelfItem] = []
+    @Published public private(set) var lastError: String?
 
-    private init() {}
+    public let maximumItemCount = 30
+    private let persistedPathsKey = "fileShelf.persistedPaths"
+
+    private init() {
+        restorePersistedItems()
+    }
 
     public func addFiles(urls: [URL]) {
-        for url in urls {
-            if !items.contains(where: { $0.url == url }) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        lastError = nil
+
+        for originalURL in urls {
+            guard items.count < maximumItemCount else {
+                lastError = "Raf en fazla \(maximumItemCount) öğe tutabilir."
+                break
+            }
+
+            let url = originalURL.standardizedFileURL
+            guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else {
+                lastError = "Dosya artık mevcut değil: \(originalURL.lastPathComponent)"
+                continue
+            }
+
+            if !items.contains(where: { $0.url.standardizedFileURL == url }) {
                 var newItem = ShelfItem(url: url)
 
-                // 1. Direct image loading for instantaneous preview
                 if newItem.isImage, let directImg = NSImage(contentsOf: url) {
                     newItem.thumbnail = directImg
                     items.append(newItem)
                 } else {
                     items.append(newItem)
-                    // 2. Asynchronous QuickLook thumbnail generator for PDFs, Videos, Documents
                     generateThumbnail(for: newItem)
                 }
             }
         }
+        persistItemsIfNeeded()
     }
 
     private func generateThumbnail(for item: ShelfItem) {
@@ -85,9 +104,56 @@ public final class ShelfManager: ObservableObject {
 
     public func removeItem(id: UUID) {
         items.removeAll(where: { $0.id == id })
+        persistItemsIfNeeded()
     }
 
     public func clearAll() {
         items.removeAll()
+        persistItemsIfNeeded()
+    }
+
+    public func removeMissingItems() {
+        items.removeAll { !FileManager.default.fileExists(atPath: $0.url.path) }
+        persistItemsIfNeeded()
+    }
+
+    public func open(_ item: ShelfItem) {
+        guard FileManager.default.fileExists(atPath: item.url.path) else {
+            lastError = "Dosya artık mevcut değil: \(item.name)"
+            removeItem(id: item.id)
+            return
+        }
+        NSWorkspace.shared.open(item.url)
+    }
+
+    public func revealInFinder(_ item: ShelfItem) {
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+    }
+
+    public func copyPath(_ item: ShelfItem) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.url.path, forType: .string)
+    }
+
+    public func handlePersistenceSettingChanged() {
+        if AppSettings.shared.persistShelf {
+            persistItemsIfNeeded()
+        } else {
+            UserDefaults.standard.removeObject(forKey: persistedPathsKey)
+        }
+    }
+
+    private func restorePersistedItems() {
+        guard AppSettings.shared.persistShelf,
+              let paths = UserDefaults.standard.stringArray(forKey: persistedPathsKey) else { return }
+        let urls = paths.map { URL(fileURLWithPath: $0) }
+        DispatchQueue.main.async { [weak self] in
+            self?.addFiles(urls: urls)
+        }
+    }
+
+    private func persistItemsIfNeeded() {
+        guard AppSettings.shared.persistShelf else { return }
+        UserDefaults.standard.set(items.map(\.url.path), forKey: persistedPathsKey)
     }
 }

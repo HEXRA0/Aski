@@ -34,7 +34,8 @@ public struct CompactIslandView: View {
                     .frame(height: detector.notchHeight)
             }
 
-            if let track = media.currentTrack, !track.title.isEmpty {
+            if settings.mediaControlsEnabled, media.isAnyMediaPlaying,
+               let track = media.currentTrack, track.isPlaying, !track.title.isEmpty {
                 HStack(spacing: 8) {
                     if let artData = track.artworkData, let nsImg = NSImage(data: artData) {
                         Image(nsImage: nsImg)
@@ -78,7 +79,7 @@ public struct CompactIslandView: View {
                 }
                 .help("Open \(track.appName)")
 
-            } else if !shelf.items.isEmpty {
+            } else if settings.fileShelfEnabled, !shelf.items.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "tray.fill")
                         .font(.system(size: 11))
@@ -107,7 +108,8 @@ public struct CompactIslandView: View {
     private var wingsView: some View {
         let notchGap = detector.hasPhysicalNotch ? detector.notchWidth + 12 : 20
         return HStack(spacing: 0) {
-            if let track = media.currentTrack, !track.title.isEmpty {
+            if settings.mediaControlsEnabled, media.isAnyMediaPlaying,
+               let track = media.currentTrack, track.isPlaying, !track.title.isEmpty {
                 HStack {
                     if let artData = track.artworkData, let nsImg = NSImage(data: artData) {
                         Image(nsImage: nsImg)
@@ -149,6 +151,22 @@ public struct CompactIslandView: View {
                 .frame(width: 32, alignment: .center)
                 .padding(.trailing, 6)
 
+            } else if settings.fileShelfEnabled, !shelf.items.isEmpty {
+                HStack {
+                    Image(systemName: "tray.full.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.blue)
+                }
+                .frame(width: 32)
+                .padding(.leading, 6)
+
+                Spacer().frame(width: notchGap)
+
+                Text("\(shelf.items.count)")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                    .frame(width: 32)
+                    .padding(.trailing, 6)
             } else {
                 Spacer()
             }

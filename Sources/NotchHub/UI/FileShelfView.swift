@@ -15,7 +15,7 @@ public struct FileShelfView: View {
                     .foregroundColor(.blue)
                     .font(.system(size: 13, weight: .semibold))
 
-                Text("File Shelf")
+                Text("Dosya Rafı")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(.white)
 
@@ -27,7 +27,7 @@ public struct FileShelfView: View {
 
                 if !shelf.items.isEmpty {
                     Button(action: onClear) {
-                        Text("Clear All")
+                        Text("Tümünü Temizle")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(.red.opacity(0.85))
                             .padding(.horizontal, 6)
@@ -44,7 +44,7 @@ public struct FileShelfView: View {
                     Image(systemName: "arrow.down.doc.fill")
                         .font(.system(size: 22))
                         .foregroundColor(.gray.opacity(0.7))
-                    Text("Drop files here to hold or transfer")
+                    Text("Dosyaları geçici olarak tutmak için buraya bırak")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.gray)
                 }
@@ -116,11 +116,32 @@ public struct FileShelfView: View {
                             .onDrag {
                                 NSItemProvider(object: item.url as NSURL)
                             }
+                            .onTapGesture(count: 2) {
+                                shelf.open(item)
+                            }
+                            .contextMenu {
+                                Button("Aç") { shelf.open(item) }
+                                Button("Finder’da Göster") { shelf.revealInFinder(item) }
+                                Button("Yolu Kopyala") { shelf.copyPath(item) }
+                                Divider()
+                                Button("Raftan Kaldır", role: .destructive) {
+                                    shelf.removeItem(id: item.id)
+                                }
+                            }
+                            .help("Çift tıklayarak aç; sürükleyerek başka uygulamaya taşı")
                         }
                     }
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
                 }
+            }
+
+            if let error = shelf.lastError {
+                Text(error)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundColor(.orange)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal, 16)

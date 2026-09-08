@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-echo "🔨 Building NotchHub (Release)..."
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${PROJECT_DIR}"
+
+echo "🔨 Building Askı (Release)..."
 mkdir -p .build/ModuleCache
 
-swift build -c release -Xswiftc -module-cache-path -Xswiftc .build/ModuleCache
+swift build -c release --product Aski -Xswiftc -module-cache-path -Xswiftc .build/ModuleCache
+BIN_DIR="$(swift build -c release --show-bin-path)"
 
-APP_NAME="NotchHub"
+APP_NAME="Askı"
+EXECUTABLE_NAME="Aski"
 BUILD_DIR="build"
 APP_BUNDLE="${BUILD_DIR}/${APP_NAME}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
@@ -19,8 +25,8 @@ mkdir -p "${MACOS_DIR}"
 mkdir -p "${RESOURCES_DIR}"
 
 # Copy binary
-cp ".build/release/${APP_NAME}" "${MACOS_DIR}/${APP_NAME}"
-chmod +x "${MACOS_DIR}/${APP_NAME}"
+cp "${BIN_DIR}/${EXECUTABLE_NAME}" "${MACOS_DIR}/${EXECUTABLE_NAME}"
+chmod +x "${MACOS_DIR}/${EXECUTABLE_NAME}"
 
 # Copy Info.plist
 cp "Resources/Info.plist" "${CONTENTS_DIR}/Info.plist"

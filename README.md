@@ -1,54 +1,104 @@
-# 🏝️ NotchHub
+# 🪝 Askı
 
-> Sleek, native Dynamic Island for macOS with Media Controls, YouTube & Spotify Integration, Interactive File Shelf, and Volume HUD.
+Askı turns the MacBook notch—or the top edge of any external display—into a lightweight control surface for media, files, and system volume.
 
 ![macOS](https://img.shields.io/badge/macOS-14.2%2B-black?style=flat&logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-orange?style=flat&logo=swift)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat)
 
-**NotchHub** transforms your MacBook's notch into a functional, beautiful Dynamic Island. On notchless Macs or external displays, it renders a sleek floating island capsule at the top of the screen.
+## Features
 
----
+### Unified media controls
 
-## ✨ Features
+- Shows track, artist, album, artwork, playback state, and a live timeline.
+- Controls Spotify, Apple Music, browsers, YouTube, and other system media sessions.
+- Supports play/pause, previous, next, seeking, and one-click player activation.
+- Targets the exact Chrome YouTube tab for transport controls, seeking, and richer playback state; trusted system media events remain a fallback.
+- Uses Spotify and Music automation as reliable primary integrations, with MediaRemote and media-key fallbacks for other players.
+- Caches artwork and ignores transient empty responses to prevent flicker and repeated downloads.
 
-- 🎵 **Unified Media Island**:
-  - Seamlessly controls **Spotify**, **Apple Music**, and **Google Chrome (YouTube)**.
-  - Native playback controls (Play / Pause, Next Track, Previous Track).
-  - **Live Progress & Interactive Seeking**: Click or drag across the waveform bar to jump to any part of the song.
-  - **One-click App Focus**: Click the album artwork or track title to instantly bring the music player or YouTube tab to the front.
-- 📁 **Notch File Shelf**:
-  - Drag and drop files directly onto the notch to temporarily stash them.
-  - Drag files out to Finder, Mail, Slack, or any app when you need them.
-- 🎨 **Customizable Display Styles**:
-  - **💧 Under-Notch Chin (Recommended)**: Hangs minimally right below the physical notch without blocking menu bar items.
-  - **🙈 Hidden in Notch**: Fully conceals inside the notch when idle, only revealing upon hover or notification.
-  - **🎧 Wings (iOS Style)**: Two compact ears peeking out from the left and right of the notch.
-- 🔊 **Non-intrusive Volume HUD**: Minimalist volume level indicator directly hugging the island.
-- ⚡ **100% Native & Lightweight**: Built strictly in Swift, SwiftUI, and AppKit with zero third-party dependencies.
+### File shelf
 
----
+- Drag up to 30 files or folders onto the island and drag them back into any application.
+- Generates Quick Look thumbnails for documents, PDFs, images, and video.
+- Double-clicks open an item; the context menu can reveal it in Finder, copy its path, or remove it.
+- Optionally restores valid shelf items after relaunch and automatically drops missing paths.
 
-## 🚀 Getting Started
+### Volume HUD
 
-### Prerequisites
-- macOS 14.2 (Sonoma) or newer
-- Xcode 15 or 16 (or Command Line Tools)
+- Displays volume, mute state, and the current output device.
+- Reconnects automatically when AirPods, HDMI, USB audio, or another default output device takes over.
+- Falls back to per-channel volume when a device has no virtual master-volume property.
 
-### Build & Run
+### Display and appearance
+
+- Under-notch, hidden, and wing-style compact layouts.
+- Works on notched MacBooks, notchless Macs, and external displays.
+- Can follow the active display, stay on the built-in display, or follow the mouse pointer.
+- Stays tucked away while no media is playing and the file shelf is empty.
+- Expands only for active media, stored files, an incoming file drop, or a volume change.
+
+### Reliability and control
+
+- A single idempotent polling lifecycle prevents duplicate timers.
+- Media reads are serialized and overlapping polls are discarded.
+- All main UI features can be enabled or disabled from the menu bar.
+- Optional Launch at Login support uses macOS `SMAppService`.
+- The app is menu-bar-only and does not appear in the Dock.
+
+## Requirements
+
+- macOS 14.2 or newer
+- Xcode 15+ or compatible Swift command-line tools
+
+## Build and run
+
 ```bash
-# Clone repository
-git clone git@github.com:HEXRA0/NotchHub.git
-cd NotchHub
-
-# Build app bundle
+git clone https://github.com/HEXRA0/Aski.git
+cd Aski
 ./scripts/build_app.sh
-
-# Launch NotchHub
-open build/NotchHub.app
+open "build/Askı.app"
 ```
 
----
+The build script creates and ad-hoc signs `build/Askı.app`. It resolves the SwiftPM binary path dynamically, so it works across current Swift toolchain directory layouts.
 
-## 📜 License
+## Tests
+
+```bash
+./scripts/test.sh
+```
+
+The test script also handles the standalone Apple Command Line Tools layout, where the Swift Testing runtime is not automatically copied into the test bundle search path.
+
+## Permissions
+
+The first time Askı reads or controls Spotify, Music, or Chrome, macOS may ask for Automation permission. Allow it in **System Settings → Privacy & Security → Automation**. Denying access does not crash the app; integrations that do not require that permission continue to work.
+
+Chrome disables webpage control through Apple Events by default. Physical keyboard media keys remain available, but macOS can reject equivalent events generated by an app unless it has Accessibility permission. For reliable in-app YouTube and YouTube Music controls, enable this once in Chrome:
+
+**View → Developer → Allow JavaScript from Apple Events**
+
+**Görünüm → Geliştirici → Apple Events'tan JavaScript'e izin ver**
+
+Askı displays the same instruction inside the island if a YouTube command is attempted while this setting is disabled. The setting allows Askı to target the video element in the selected YouTube tab.
+
+The **Island location** menu only matters when multiple displays are connected: macOS Main Display follows the system main display, Built-in Display keeps the island on the MacBook panel, and Pointer Display moves it to the display containing the mouse within about one second.
+
+Askı does not upload shelf paths or media metadata. Network access is only used to load artwork URLs supplied by the active media source.
+
+## Architecture
+
+- `MediaManager` owns source selection, polling, progress, controls, and artwork caching.
+- `MediaRemoteBridge` isolates the best-effort private MediaRemote integration behind timeouts and fallbacks.
+- `AudioHUDObserver` owns CoreAudio device and property listeners.
+- `ShelfManager` validates, previews, persists, and operates on shelf URLs.
+- `NotchDetector` resolves the selected screen and safe notch geometry.
+- `IslandContainerView` is the UI state machine for compact, media, volume, and shelf modes.
+
+## Known platform limitation
+
+MediaRemote is a private macOS framework and can change between system releases. Askı treats it as an optional capability: Spotify and Apple Music use their supported scripting dictionaries, and transport controls fall back to macOS media keys when MediaRemote is unavailable.
+
+## License
+
 MIT License. Created by [HEXRA0](https://github.com/HEXRA0).

@@ -41,6 +41,10 @@ public struct MiniWaveformView: View {
                 heights = [4, 4, 4, 4]
             }
         }
+        .onDisappear {
+            timer?.invalidate()
+            timer = nil
+        }
     }
 
     private func startAnimation() {

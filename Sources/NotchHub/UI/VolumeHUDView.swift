@@ -1,7 +1,9 @@
 import SwiftUI
 
 public struct VolumeHUDView: View {
-    let volume: Float
+    let state: AudioHUDState
+
+    private var volume: Float { state.effectiveVolume }
 
     public var body: some View {
         HStack(spacing: 10) {
@@ -22,17 +24,23 @@ public struct VolumeHUDView: View {
             }
             .frame(height: 6)
 
-            Text("\(Int(volume * 100))%")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundColor(.white)
-                .frame(width: 36, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text("\(Int(volume * 100))%")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white)
+                Text(state.deviceName)
+                    .font(.system(size: 8, weight: .medium))
+                    .foregroundColor(.gray)
+                    .lineLimit(1)
+            }
+            .frame(width: 64, alignment: .trailing)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
     }
 
     private var volumeIcon: String {
-        if volume <= 0.001 {
+        if state.isMuted || volume <= 0.001 {
             return "speaker.slash.fill"
         } else if volume < 0.33 {
             return "speaker.wave.1.fill"

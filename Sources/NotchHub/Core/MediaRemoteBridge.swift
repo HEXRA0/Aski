@@ -33,6 +33,7 @@ public final class MediaRemoteBridge {
             return
         }
         self.bundle = b
+        CFBundleLoadExecutable(b)
 
         if let ptr = CFBundleGetFunctionPointerForName(b, "MRMediaRemoteGetNowPlayingInfo" as CFString) {
             self.getInfo = unsafeBitCast(ptr, to: MRGetInfoFunc.self)
@@ -52,24 +53,12 @@ public final class MediaRemoteBridge {
         return getInfo != nil && getPID != nil
     }
 
-    public func getActivePID() -> pid_t {
-        guard let getPID = self.getPID else { return 0 }
-        let sema = DispatchSemaphore(value: 0)
-        var result: pid_t = 0
-        getPID(DispatchQueue.global()) { pid in
-            result = pid
-            sema.signal()
-        }
-        _ = sema.wait(timeout: .now() + 0.05)
-        return result
-    }
-
     /// Synchronously fetches current media track from MediaRemote on a background thread.
     public func fetchNowPlayingSync() -> MediaTrack? {
         guard let getPID = self.getPID, let getInfo = self.getInfo else { return nil }
 
         let semaphore = DispatchSemaphore(value: 0)
-        var resultTrack: MediaTrack? = nil
+        let result = LockedMediaTrack()
 
         getPID(DispatchQueue.global(qos: .userInitiated)) { pid in
             guard pid > 0 else {
@@ -119,7 +108,7 @@ public final class MediaRemoteBridge {
                     appName = "YouTube"
                 }
 
-                resultTrack = MediaTrack(
+                result.set(MediaTrack(
                     title: rawTitle,
                     artist: artist.isEmpty ? appName : artist,
                     album: album,
@@ -131,12 +120,12 @@ public final class MediaRemoteBridge {
                     artworkData: artworkData,
                     bundleIdentifier: bundleId,
                     isMediaRemoteSource: true
-                )
+                ))
             }
         }
 
-        _ = semaphore.wait(timeout: .now() + 0.3) // 300ms timeout
-        return resultTrack
+        _ = semaphore.wait(timeout: .now() + 0.5)
+        return result.get()
     }
 
     // MARK: - Playback Control Commands
@@ -163,21 +152,20 @@ public final class MediaRemoteBridge {
         setElapsed(seconds)
     }
 
-    // Helper: checks if any open tab in Chrome has youtube.com in URL
-    private static func isChromeYouTubeTabPresent() -> Bool {
-        let script = """
-        tell application "Google Chrome"
-            repeat with w in windows
-                repeat with t in tabs of w
-                    if URL of t contains "youtube.com" then return true
-                end repeat
-            end repeat
-            return false
-        end tell
-        """
-        guard let appleScript = NSAppleScript(source: script) else { return false }
-        var error: NSDictionary?
-        let output = appleScript.executeAndReturnError(&error)
-        return output.booleanValue
+    private final class LockedMediaTrack: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: MediaTrack?
+
+        func set(_ value: MediaTrack) {
+            lock.lock()
+            self.value = value
+            lock.unlock()
+        }
+
+        func get() -> MediaTrack? {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
     }
 }

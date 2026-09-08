@@ -61,6 +61,13 @@ public struct ExpandedMediaView: View {
                             .font(.system(size: 10))
                             .foregroundColor(.gray.opacity(0.7))
                             .lineLimit(1)
+
+                        Text(track.appName)
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundColor(themeColor(for: track.appName))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(themeColor(for: track.appName).opacity(0.14)))
                     }
 
                     Spacer()
@@ -83,7 +90,7 @@ public struct ExpandedMediaView: View {
                     GeometryReader { geo in
                         let activeFraction: Double = isDragging
                             ? dragFraction
-                            : (track.trackDuration > 0 ? min(1.0, max(0.0, track.playerPosition / track.trackDuration)) : 0.0)
+                            : track.progress
 
                         ZStack(alignment: .leading) {
                             Capsule()
@@ -92,7 +99,7 @@ public struct ExpandedMediaView: View {
 
                             Capsule()
                                 .fill(themeColor(for: track.appName))
-                                .frame(width: max(5, geo.size.width * CGFloat(activeFraction)), height: 5)
+                                .frame(width: geo.size.width * CGFloat(activeFraction), height: 5)
 
                             // Thumb knob
                             Circle()
@@ -107,11 +114,13 @@ public struct ExpandedMediaView: View {
                         .gesture(
                             DragGesture(minimumDistance: 0)
                                 .onChanged { gesture in
+                                    guard track.hasSeekableTimeline else { return }
                                     isDragging = true
                                     let frac = min(1.0, max(0.0, Double(gesture.location.x / geo.size.width)))
                                     dragFraction = frac
                                 }
                                 .onEnded { gesture in
+                                    guard track.hasSeekableTimeline else { return }
                                     let frac = min(1.0, max(0.0, Double(gesture.location.x / geo.size.width)))
                                     dragFraction = frac
                                     media.seek(to: frac * track.trackDuration)
@@ -131,39 +140,33 @@ public struct ExpandedMediaView: View {
 
                         Spacer()
 
-                        Text(formatTime(track.trackDuration))
+                        Text(track.hasSeekableTimeline ? formatTime(track.trackDuration) : "CANLI")
                             .font(.system(size: 9, weight: .medium, design: .monospaced))
                             .foregroundColor(.gray)
                     }
                 }
 
+                if let notice = media.controlNotice {
+                    Label(notice, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundColor(.orange)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 // Bottom Row: Playback Controls
                 HStack(spacing: 32) {
-                    Image(systemName: "backward.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(.white)
-                        .padding(10)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            media.previousTrack()
-                        }
+                    transportButton("backward.fill", label: "Önceki", action: media.previousTrack)
 
-                    Image(systemName: track.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 34))
-                        .foregroundColor(.white)
-                        .contentShape(Circle())
-                        .onTapGesture {
-                            media.togglePlayPause()
-                        }
+                    Button(action: media.togglePlayPause) {
+                        Image(systemName: track.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                            .font(.system(size: 34))
+                            .foregroundColor(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .help(track.isPlaying ? "Duraklat" : "Oynat")
 
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(.white)
-                        .padding(10)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            media.nextTrack()
-                        }
+                    transportButton("forward.fill", label: "Sonraki", action: media.nextTrack)
                 }
             }
             .padding(.horizontal, 16)
@@ -219,5 +222,18 @@ public struct ExpandedMediaView: View {
         let m = total / 60
         let s = total % 60
         return String(format: "%d:%02d", m, s)
+    }
+
+    private func transportButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16))
+                .foregroundColor(.white)
+                .padding(10)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
