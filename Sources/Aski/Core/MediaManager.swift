@@ -10,7 +10,7 @@ public final class MediaManager: ObservableObject {
     @Published public private(set) var lastError: String?
     @Published public private(set) var controlNotice: String?
 
-    private let pollQueue = DispatchQueue(label: "dev.hexra.notchhub.media-poll", qos: .utility)
+    private let pollQueue = DispatchQueue(label: "com.halil.aski.media-poll", qos: .utility)
     private let pollStateLock = NSLock()
     private let artworkRequestLock = NSLock()
     private let artworkCache = NSCache<NSString, NSData>()

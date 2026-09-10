@@ -1,5 +1,5 @@
 import Testing
-@testable import NotchHub
+@testable import Aski
 
 @Test func progressIsClampedToTimeline() {
     var track = MediaTrack(title: "Track", playerPosition: 150, trackDuration: 100)

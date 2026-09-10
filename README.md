@@ -101,4 +101,4 @@ MediaRemote is a private macOS framework and can change between system releases.
 
 ## License
 
-MIT License. Created by [HEXRA0](https://github.com/HEXRA0).
+Distributed under the **MIT License**. Created by [Halil İbrahim Demir](https://github.com/HEXRA0).

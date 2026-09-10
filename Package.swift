@@ -9,15 +9,15 @@ let package = Package(
     products: [
         .executable(
             name: "Aski",
-            targets: ["NotchHub"]
+            targets: ["Aski"]
         )
     ],
     dependencies: [],
     targets: [
         .executableTarget(
-            name: "NotchHub",
+            name: "Aski",
             dependencies: [],
-            path: "Sources/NotchHub",
+            path: "Sources/Aski",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
@@ -28,9 +28,9 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "NotchHubTests",
-            dependencies: ["NotchHub"],
-            path: "Tests/NotchHubTests"
+            name: "AskiTests",
+            dependencies: ["Aski"],
+            path: "Tests/AskiTests"
         )
     ]
 )
