@@ -69,7 +69,8 @@ public final class NotchDetector: ObservableObject {
 
         switch AppSettings.shared.displayTarget {
         case .automatic:
-            return NSScreen.main ?? screens.first
+            // NSScreen.main is the focused screen; the primary display is always first.
+            return screens.first
         case .builtIn:
             return screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? screens.first
         case .pointer:

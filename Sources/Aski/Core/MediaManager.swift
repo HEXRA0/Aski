@@ -37,8 +37,9 @@ public final class MediaManager: ObservableObject {
             RunLoop.main.add(pollingTimer, forMode: .common)
             self.pollingTimer = pollingTimer
 
-            let progressTimer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-                self?.advanceProgress(by: 0.25)
+            // Every tick redraws the island (including cover art), so once a second is enough.
+            let progressTimer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                self?.advanceProgress(by: 1)
             }
             RunLoop.main.add(progressTimer, forMode: .common)
             self.progressTimer = progressTimer

@@ -64,15 +64,11 @@ public final class ShelfManager: ObservableObject {
             }
 
             if !items.contains(where: { $0.url.standardizedFileURL == url }) {
-                var newItem = ShelfItem(url: url)
-
-                if newItem.isImage, let directImg = NSImage(contentsOf: url) {
-                    newItem.thumbnail = directImg
-                    items.append(newItem)
-                } else {
-                    items.append(newItem)
-                    generateThumbnail(for: newItem)
-                }
+                // Always use a small thumbnail: loading full-size photos here blocked the UI
+                // and kept every original in memory for a 52-point preview.
+                let newItem = ShelfItem(url: url)
+                items.append(newItem)
+                generateThumbnail(for: newItem)
             }
         }
         persistItemsIfNeeded()
@@ -90,7 +86,11 @@ public final class ShelfManager: ObservableObject {
 
         QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] rep, error in
             guard let self = self, let cgImage = rep?.cgImage, error == nil else { return }
-            let thumb = NSImage(cgImage: cgImage, size: size)
+            // Keep the real aspect ratio; a fixed square size stretched portrait documents.
+            let thumb = NSImage(
+                cgImage: cgImage,
+                size: NSSize(width: CGFloat(cgImage.width) / scale, height: CGFloat(cgImage.height) / scale)
+            )
 
             DispatchQueue.main.async {
                 if let idx = self.items.firstIndex(where: { $0.id == item.id }) {

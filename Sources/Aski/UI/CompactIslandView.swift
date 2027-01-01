@@ -77,7 +77,7 @@ public struct CompactIslandView: View {
                 .onTapGesture {
                     media.openPlayingApp()
                 }
-                .help("Open \(track.appName)")
+                .help("\(track.appName) uygulamasını aç")
 
             } else if settings.fileShelfEnabled, !shelf.items.isEmpty {
                 HStack(spacing: 6) {
@@ -85,7 +85,7 @@ public struct CompactIslandView: View {
                         .font(.system(size: 11))
                         .foregroundColor(.blue)
 
-                    Text("\(shelf.items.count) file\(shelf.items.count > 1 ? "s" : "")")
+                    Text("\(shelf.items.count) dosya")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.white)
 
@@ -138,7 +138,7 @@ public struct CompactIslandView: View {
                 .onTapGesture {
                     media.openPlayingApp()
                 }
-                .help("Open \(track.appName)")
+                .help("\(track.appName) uygulamasını aç")
 
                 Spacer().frame(width: notchGap)
 
